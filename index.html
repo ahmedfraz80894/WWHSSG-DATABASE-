@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WWHSSG RYK Student Dashboard</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<meta name="theme-color" content="#0f5257"><meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#0f5257"><meta name="mobile-web-app-capable" content="yes">
 <style>
 *{box-sizing:border-box}[hidden]{display:none!important}:root{color-scheme:light}body{font:14px system-ui,Arial,sans-serif;margin:0;background:#f2f5f6;color:#17262b}
 header{background:#0f5257;color:#fff;padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;border-bottom:4px solid #e0a100}
@@ -21,6 +21,7 @@ button,select,input{font:inherit;padding:10px;border:1px solid #b8c7ca;border-ra
 <header><h1>Workers Welfare Higher Secondary School for Girls, Rahim Yar Khan</h1>
 <div id="tools" hidden><button id="up">Upload Excel</button> <button id="out">Log out</button><input type="file" id="file" accept=".xlsx,.xls" hidden></div></header>
 <form id="login"><h2>Staff login</h2><input id="email" type="email" placeholder="Email" required autocomplete="username"><input id="pass" type="password" placeholder="Password" required autocomplete="current-password"><button class="primary">Log in</button><button type="button" id="forgot">Forgot password</button><p id="msg" role="status"></p></form>
+<p style="text-align:center"><button type="button" id="install" class="primary" hidden>Install app</button></p>
 <main id="app" hidden>
 <div class="cards" id="cards"></div>
 <div class="sum"><h2>Class-wise strength</h2><div class="scroll"><table id="classes"></table></div>
@@ -97,4 +98,10 @@ $('cards').onclick=e=>{const b=e.target.closest('button');if(b){$('cat').value=b
 for(const[id,sel]of[['classes','cls'],['routes','route']])$(id).onclick=e=>{const tr=e.target.closest('tr[data-k]');if(tr){$('cls').value=$('route').value='';$('cat').value='all';$(sel).value=tr.dataset.k;show();$('title').scrollIntoView()}};
 $('xl').onclick=()=>{const[h,r]=picked(),wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet([h,...r]);ws['!cols']=h.map(()=>({wch:20}));XLSX.utils.book_append_sheet(wb,ws,'Students');XLSX.writeFile(wb,'WWHSSG_students.xlsx')};
 $('pdf').onclick=()=>print();
+</script><script>
+let ask;const btn=document.getElementById('install');
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;btn.hidden=false});
+btn.onclick=async()=>{if(!ask)return;ask.prompt();await ask.userChoice;ask=null;btn.hidden=true};
+addEventListener('appinstalled',()=>btn.hidden=true);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script></body></html>
