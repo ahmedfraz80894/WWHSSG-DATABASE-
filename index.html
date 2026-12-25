@@ -1,0 +1,100 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WWHSSG RYK Student Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<meta name="theme-color" content="#0f5257"><meta name="mobile-web-app-capable" content="yes">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}:root{color-scheme:light}body{font:14px system-ui,Arial,sans-serif;margin:0;background:#f2f5f6;color:#17262b}
+header{background:#0f5257;color:#fff;padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;border-bottom:4px solid #e0a100}
+h1{font-size:17px;margin:0}main{padding:12px;max-width:1200px;margin:auto}h2{font-size:16px;margin:20px 0 8px}
+button,select,input{font:inherit;padding:10px;border:1px solid #b8c7ca;border-radius:8px;background:#fff;color:#17262b}button{cursor:pointer}
+.primary{background:#0f5257;color:#fff;border-color:#0f5257}
+#login{max-width:360px;margin:8vh auto;padding:24px;background:#fff;border-radius:12px;border-top:5px solid #0f5257;box-shadow:0 8px 30px #0f525722;display:grid;gap:12px;width:calc(100% - 24px)}
+#login h2{margin:0}#msg{color:#a32020;margin:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.cards button{text-align:left;border-left:5px solid #e0a100}.cards b{display:block;font-size:28px;color:#0f5257}.on{outline:3px solid #0f5257}
+.scroll{overflow:auto;max-height:65vh;background:#fff;border-radius:8px;border:1px solid #d5dfe0}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #dde6e7;padding:8px;text-align:left}th{background:#dfeceb;position:sticky;top:0}tbody tr:nth-child(even){background:#f7f9f9}tbody tr[data-k]{cursor:pointer}#list td{white-space:nowrap}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 0;align-items:center}@media(max-width:600px){.bar>select,.bar>input,.bar>button{width:100%}}
+@media print{@page{size:A4 landscape;margin:8mm}header,.bar,.cards,.sum{display:none!important}body{background:#fff;font-size:11px}main{padding:0;max-width:none}.scroll{overflow:visible;max-height:none;border:0}th{position:static}#list td{white-space:normal}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+</head><body>
+<header><h1>Workers Welfare Higher Secondary School for Girls, Rahim Yar Khan</h1>
+<div id="tools" hidden><button id="up">Upload Excel</button> <button id="out">Log out</button><input type="file" id="file" accept=".xlsx,.xls" hidden></div></header>
+<form id="login"><h2>Staff login</h2><input id="email" type="email" placeholder="Email" required autocomplete="username"><input id="pass" type="password" placeholder="Password" required autocomplete="current-password"><button class="primary">Log in</button><button type="button" id="forgot">Forgot password</button><p id="msg" role="status"></p></form>
+<main id="app" hidden>
+<div class="cards" id="cards"></div>
+<div class="sum"><h2>Class-wise strength</h2><div class="scroll"><table id="classes"></table></div>
+<h2>Bus route-wise students</h2><div class="scroll"><table id="routes"></table></div></div>
+<div class="bar"><select id="cls"></select><select id="cat"></select><select id="route"></select><input id="q" placeholder="Search name">
+<label><input type="checkbox" id="all"> All columns</label><button id="xl" class="primary">Export Excel</button><button id="pdf">Save PDF / Print</button></div>
+<h2 id="title"></h2><div class="scroll"><table id="list"></table></div>
+</main>
+<script src="firebase-config.js"></script>
+<script>
+const $=id=>document.getElementById(id),ORDER=['ECCE','KG','I','II','III','IV','V','VI A','VI B','VII','VIII','IX A','IX B','X','XI','XII'];
+let S=[],H=[],view=[],cols=[];
+const esc=v=>String(v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const CAT={all:['All students',()=>true],w:['Worker students',s=>s.quota==='Worker'],p:['Private students',s=>s.quota==='Private'],
+e:['School employees’ children',s=>s.quota==='Private'&&s.job!==''],t:['Using transport',s=>s.bus],n:['Not using transport',s=>!s.bus]};
+function load(a){
+ a=a.slice();H=a.shift();const at=n=>{const i=H.findIndex(h=>String(h).startsWith(n));if(i<0)throw Error('Column missing: '+n);return i};
+ const c={cl:at('Current Class'),sec:at('Section'),name:at('Student Name'),q:at('Admission Quota'),job:at('Designation of Worker'),tr:at('Availing PWWF'),r:at('Bus Route'),stop:at('Bus Stop')};
+ cols=['Sr.','Current Class','Section','Student Name','Worker Name','Admission Quota','Father Contact','Bus Route','Bus Stop'].map(at);
+ const t=(r,i)=>String(r[i]).trim();
+ S=a.filter(r=>t(r,c.name)).map(r=>{let k=t(r,c.cl);if(k==='VI'||k==='IX')k+=' '+t(r,c.sec);
+  const bus=t(r,c.tr)==='Yes';return{r,k,name:t(r,c.name),quota:t(r,c.q),job:t(r,c.job),bus,route:bus?t(r,c.r):'',stop:t(r,c.stop)}});
+ build();
+}
+let auth,db;
+const say=t=>$('msg').textContent=t;
+function screen(on){$('login').hidden=on;$('tools').hidden=!on;if(!on){$('app').hidden=true;S=[];view=[];H=[];['list','classes','routes','cards','title'].forEach(i=>$(i).innerHTML='')}}
+async function fetchData(){
+ const c=db.collection('dashboard'),m=await c.doc('meta').get();
+ if(!m.exists){alert('No data yet. Press "Upload Excel" and choose the school file.');return}
+ const parts=await Promise.all([...Array(m.data().n).keys()].map(i=>c.doc('part'+i).get()));
+ load(parts.flatMap(p=>JSON.parse(p.data().d)));
+}
+if(typeof firebaseConfig==='undefined')say('Setup needed: add firebase-config.js (see the setup steps).');
+else{firebase.initializeApp(firebaseConfig);auth=firebase.auth();db=firebase.firestore();
+ auth.onAuthStateChanged(async u=>{screen(!!u);if(u)try{await fetchData()}catch(x){await auth.signOut();say('Could not load data: '+x.message)}})}
+$('login').onsubmit=async e=>{e.preventDefault();if(!auth)return;say('Logging in…');try{await auth.signInWithEmailAndPassword($('email').value.trim(),$('pass').value);$('pass').value='';say('')}catch(x){say('Login failed. Check your email, password and internet.')}};
+$('forgot').onclick=async()=>{if(!auth)return;const m=$('email').value.trim();if(!m){say('Type your email first.');return}try{await auth.sendPasswordResetEmail(m);say('If this account exists, a reset email has been sent.')}catch(x){say(x.message)}};
+$('out').onclick=()=>auth.signOut();
+$('up').onclick=()=>$('file').click();
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{
+ const wb=XLSX.read(await f.arrayBuffer()),a=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:'',raw:false});
+ load(a);
+ if(!confirm('Replace the online data with these '+S.length+' students?')){await fetchData();return}
+ const c=db.collection('dashboard'),batch=db.batch(),old=await c.get(),n=Math.ceil(a.length/100);
+ old.forEach(d=>batch.delete(d.ref));
+ for(let i=0;i<n;i++)batch.set(c.doc('part'+i),{d:JSON.stringify(a.slice(i*100,i*100+100))});
+ batch.set(c.doc('meta'),{n});await batch.commit();alert('Data saved.');
+}catch(x){alert('Upload failed. '+x.message)}finally{e.target.value=''}};
+const uniq=a=>[...new Set(a)];
+const opts=(id,first,list)=>$(id).innerHTML=`<option value="">${first}</option>`+list.map(v=>`<option value="${esc(v[0])}">${esc(v[1])}</option>`).join('');
+const table=(id,head,rows)=>$(id).innerHTML='<thead><tr>'+head.map(h=>`<th>${esc(h)}</th>`).join('')+'</tr></thead><tbody>'+rows.map(r=>`<tr ${r.k!==undefined?`data-k="${esc(r.k)}"`:''}>`+r.c.map(v=>`<td>${esc(v)}</td>`).join('')+'</tr>').join('')+'</tbody>';
+function build(){
+ $('app').hidden=false;
+ const classes=uniq([...ORDER,...S.map(s=>s.k)]).filter(k=>S.some(s=>s.k===k)),routes=uniq(S.filter(s=>s.bus).map(s=>s.route)).sort((a,b)=>a-b);
+ $('cards').innerHTML=Object.entries(CAT).map(([k,[n,f]])=>`<button data-c="${k}">${n}<b>${S.filter(f).length}</b></button>`).join('');
+ const counts=l=>[l.length,...['w','p','e','t'].map(k=>l.filter(CAT[k][1]).length)];
+ table('classes',['Class','Total','Worker','Private','Employees','Transport'],[...classes.map(k=>({k,c:[k,...counts(S.filter(s=>s.k===k))]})),{c:['Total',...counts(S)]}]);
+ table('routes',['Route / Bus','Students','Stops (students)'],routes.map(k=>{const l=S.filter(s=>s.route===k);return{k,c:['Route '+k,l.length,uniq(l.map(s=>s.stop)).map(p=>`${p} (${l.filter(s=>s.stop===p).length})`).join(', ')]}}));
+ opts('cls','All classes',classes.map(k=>[k,k]));opts('route','All routes',routes.map(k=>[k,'Route '+k]));
+ $('cat').innerHTML=Object.entries(CAT).map(([k,v])=>`<option value="${k}">${v[0]}</option>`).join('');
+ $('q').value='';show();
+}
+function picked(){const i=$('all').checked?H.map((_,i)=>i):cols;return[i.map(x=>H[x]),view.map(s=>i.map(x=>s.r[x]))]}
+function show(){
+ const k=$('cls').value,r=$('route').value,q=$('q').value.toLowerCase(),f=CAT[$('cat').value][1];
+ view=S.filter(s=>(!k||s.k===k)&&(!r||s.route===r)&&f(s)&&s.name.toLowerCase().includes(q));
+ $('title').textContent=[CAT[$('cat').value][0],k&&'Class '+k,r&&'Route '+r].filter(Boolean).join(', ')+': '+view.length;
+ const[h,rows]=picked();table('list',h,rows.map(c=>({c})));
+ document.querySelectorAll('[data-c]').forEach(b=>b.className=b.dataset.c===$('cat').value?'on':'');
+}
+['cls','cat','route','q','all'].forEach(i=>$(i).oninput=show);
+$('cards').onclick=e=>{const b=e.target.closest('button');if(b){$('cat').value=b.dataset.c;$('cls').value=$('route').value='';show();$('title').scrollIntoView()}};
+for(const[id,sel]of[['classes','cls'],['routes','route']])$(id).onclick=e=>{const tr=e.target.closest('tr[data-k]');if(tr){$('cls').value=$('route').value='';$('cat').value='all';$(sel).value=tr.dataset.k;show();$('title').scrollIntoView()}};
+$('xl').onclick=()=>{const[h,r]=picked(),wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet([h,...r]);ws['!cols']=h.map(()=>({wch:20}));XLSX.utils.book_append_sheet(wb,ws,'Students');XLSX.writeFile(wb,'WWHSSG_students.xlsx')};
+$('pdf').onclick=()=>print();
+</script></body></html>
